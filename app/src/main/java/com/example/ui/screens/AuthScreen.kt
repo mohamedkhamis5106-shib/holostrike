@@ -14,21 +14,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults.SecondaryIndicator
@@ -50,6 +54,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.AidEmerald
@@ -75,11 +80,13 @@ fun AuthScreen(
     onSignUpCloud: (String, String, String) -> Unit,
     onStartLocalMode: (String) -> Unit,
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Sign In, 1 = Register
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Sign In, 1 = Create Account
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var callsign by remember { mutableStateOf("") }
+    var nickname by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
 
+    val fieldShape = RoundedCornerShape(14.dp)
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = HoloCyan,
         unfocusedBorderColor = SlateOutline,
@@ -88,8 +95,8 @@ fun AuthScreen(
         focusedTextColor = TextPrimary,
         unfocusedTextColor = TextPrimary,
         cursorColor = HoloCyan,
-        focusedContainerColor = SlateCard.copy(alpha = 0.7f),
-        unfocusedContainerColor = SlateCard.copy(alpha = 0.45f),
+        focusedContainerColor = SlateCard.copy(alpha = 0.8f),
+        unfocusedContainerColor = SlateCard.copy(alpha = 0.55f),
     )
 
     HoloBackdrop {
@@ -100,11 +107,11 @@ fun AuthScreen(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Cinematic hero artwork banner
+            // Welcoming hero header
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(230.dp),
+                    .height(225.dp),
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_hero_arena),
@@ -117,7 +124,7 @@ fun AuthScreen(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, ObsidianVoid.copy(alpha = 0.75f), ObsidianVoid),
+                                colors = listOf(Color.Transparent, ObsidianVoid.copy(alpha = 0.72f), ObsidianVoid),
                             )
                         ),
                 )
@@ -125,6 +132,7 @@ fun AuthScreen(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     HoloBadge(
                         label = if (uiState.isSupabaseConfigured) {
@@ -135,16 +143,15 @@ fun AuthScreen(
                         color = if (uiState.isSupabaseConfigured) AidEmerald else LootAmber,
                         icon = if (uiState.isSupabaseConfigured) Icons.Default.CloudDone else Icons.Default.CloudOff,
                     )
-                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "HOLOSTRIKE AR",
+                        text = "HoloStrike AR",
                         style = MaterialTheme.typography.displayLarge,
                         color = TextPrimary,
                     )
                     Text(
-                        text = "Living-room AR shooter · Whitelist verified · Loot & Revive",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = HoloCyan.copy(alpha = 0.9f),
+                        text = "Turn your living room into a friendly AR arena.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = TextSecondary,
                     )
                 }
             }
@@ -153,66 +160,22 @@ fun AuthScreen(
                 modifier = Modifier
                     .widthIn(max = 520.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Quick Local Play card so users can test AR immediately even before adding Supabase keys
-                HoloPanel(accent = AidEmerald) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Default.Shield, contentDescription = null, tint = AidEmerald, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = "INSTANT AR OPERATOR ACCESS",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = AidEmerald,
-                            )
-                        }
+                // Friendly Cloud Account Card (with Nickname directly inside Create Account!)
+                HoloPanel(accent = HoloCyan) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            text = "Jump straight into living-room camera target placement, ML Kit player scanning, loot drops, and self-revive combat. Data saves locally via Room.",
+                            text = if (selectedTab == 0) "Welcome back!" else "Create your account",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = TextPrimary,
+                        )
+                        Text(
+                            text = "Save your profile, stats, and play online rooms with your added friends.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary,
                         )
-                        OutlinedTextField(
-                            value = callsign,
-                            onValueChange = { callsign = it.take(12) },
-                            label = { Text("Operator Callsign") },
-                            placeholder = { Text("SPECTRE") },
-                            singleLine = true,
-                            colors = fieldColors,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("callsign_input"),
-                        )
-                        HoloPrimaryButton(
-                            text = "Deploy Local Operator",
-                            icon = Icons.Default.PlayArrow,
-                            accent = AidEmerald,
-                            isLoading = uiState.isBusy,
-                            onClick = { onStartLocalMode(callsign.ifBlank { "SPECTRE" }) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("deploy_local_button"),
-                        )
-                    }
-                }
-
-                // Supabase Cloud Auth Panel
-                HoloPanel(accent = HoloCyan) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Default.Lock, contentDescription = null, tint = HoloCyan, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = "SUPABASE CLOUD SYNC",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = TextPrimary,
-                            )
-                        }
 
                         TabRow(
                             selectedTabIndex = selectedTab,
@@ -228,28 +191,52 @@ fun AuthScreen(
                             Tab(
                                 selected = selectedTab == 0,
                                 onClick = { selectedTab = 0 },
-                                text = { Text("SIGN IN", style = MaterialTheme.typography.labelLarge) },
+                                text = { Text("Sign In", style = MaterialTheme.typography.labelLarge) },
                             )
                             Tab(
                                 selected = selectedTab == 1,
                                 onClick = { selectedTab = 1 },
-                                text = { Text("REGISTER", style = MaterialTheme.typography.labelLarge) },
+                                text = { Text("Create Account", style = MaterialTheme.typography.labelLarge) },
                             )
                         }
 
                         if (!uiState.isSupabaseConfigured) {
-                            Text(
-                                text = "Add SUPABASE_URL and SUPABASE_ANON_KEY in AI Studio Secrets (and run supabase/schema.sql) to enable cloud multiplayer sync.",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LootAmber,
+                            Surface(
+                                color = LootAmber.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Text(
+                                    text = "Cloud sync needs SUPABASE_URL and SUPABASE_ANON_KEY in AI Studio Secrets. You can still play right away using Play Offline below!",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LootAmber,
+                                    modifier = Modifier.padding(12.dp),
+                                )
+                            }
+                        }
+
+                        // Nickname input right inside the Create Account tab!
+                        AnimatedVisibility(visible = selectedTab == 1) {
+                            OutlinedTextField(
+                                value = nickname,
+                                onValueChange = { nickname = it.take(12) },
+                                label = { Text("Your Nickname") },
+                                placeholder = { Text("e.g. Alex, Nova, Ghost") },
+                                singleLine = true,
+                                shape = fieldShape,
+                                colors = fieldColors,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("register_callsign_input"),
                             )
                         }
 
                         OutlinedTextField(
                             value = email,
                             onValueChange = { email = it },
-                            label = { Text("Email") },
+                            label = { Text("Email address") },
+                            placeholder = { Text("you@example.com") },
                             singleLine = true,
+                            shape = fieldShape,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                             colors = fieldColors,
                             modifier = Modifier
@@ -260,39 +247,85 @@ fun AuthScreen(
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it },
-                            label = { Text("Password (6+ chars)") },
+                            label = { Text("Password (6+ characters)") },
                             singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
+                            shape = fieldShape,
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showPassword = !showPassword }) {
+                                    Icon(
+                                        imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = if (showPassword) "Hide password" else "Show password",
+                                        tint = TextSecondary,
+                                    )
+                                }
+                            },
                             colors = fieldColors,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("password_input"),
                         )
 
+                        // Friendly Error Banner
                         AnimatedVisibility(visible = uiState.errorMessage != null) {
-                            Text(
-                                text = uiState.errorMessage.orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TeamRed,
-                            )
+                            Surface(
+                                color = TeamRed.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = TeamRed, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = uiState.errorMessage.orEmpty(),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = TeamRed,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Friendly Success / Email Confirmation Banner
+                        AnimatedVisibility(visible = uiState.statusMessage != null && uiState.errorMessage == null) {
+                            Surface(
+                                color = AidEmerald.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = AidEmerald, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = uiState.statusMessage.orEmpty(),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = AidEmerald,
+                                    )
+                                }
+                            }
                         }
 
                         if (selectedTab == 0) {
-                            HoloSecondaryButton(
-                                text = "Sign In With Supabase",
+                            HoloPrimaryButton(
+                                text = "Sign In",
                                 accent = HoloCyan,
-                                enabled = !uiState.isBusy,
+                                isLoading = uiState.isBusy,
                                 onClick = { onSignInCloud(email, password) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("supabase_signin_button"),
                             )
                         } else {
-                            HoloSecondaryButton(
-                                text = "Create Cloud Account",
+                            HoloPrimaryButton(
+                                text = "Create Account",
                                 accent = HoloCyan,
-                                enabled = !uiState.isBusy,
-                                onClick = { onSignUpCloud(email, password, callsign.ifBlank { "VANGUARD" }) },
+                                isLoading = uiState.isBusy,
+                                onClick = { onSignUpCloud(email, password, nickname) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("supabase_signup_button"),
@@ -300,6 +333,45 @@ fun AuthScreen(
                         }
                     }
                 }
+
+                // Instant Play Offline Option
+                HoloPanel(accent = AidEmerald) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Just want to try it?",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = AidEmerald,
+                        )
+                        Text(
+                            text = "Jump straight into your living room with no account needed. Everything saves safely on this phone.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                        OutlinedTextField(
+                            value = nickname,
+                            onValueChange = { nickname = it.take(12) },
+                            label = { Text("Nickname (optional)") },
+                            placeholder = { Text("Spectre") },
+                            singleLine = true,
+                            shape = fieldShape,
+                            colors = fieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("callsign_input"),
+                        )
+                        HoloSecondaryButton(
+                            text = "Play Right Away (Offline)",
+                            icon = Icons.Default.PlayArrow,
+                            accent = AidEmerald,
+                            enabled = !uiState.isBusy,
+                            onClick = { onStartLocalMode(nickname.ifBlank { "SPECTRE" }) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("deploy_local_button"),
+                        )
+                    }
+                }
+
                 Spacer(Modifier.height(16.dp))
             }
         }

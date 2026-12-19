@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -49,6 +50,7 @@ import com.example.ui.screens.AfterActionScreen
 import com.example.ui.screens.ArMatchScreen
 import com.example.ui.screens.ArScannerScreen
 import com.example.ui.screens.ArTargetPlacerScreen
+import com.example.ui.screens.ArmoryScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.FriendsScreen
 import com.example.ui.screens.HomeHubScreen
@@ -65,6 +67,7 @@ import com.example.viewmodel.AuthAndHubViewModel
 
 private enum class HubTab(val labelRes: Int, val icon: ImageVector) {
     HOME(R.string.nav_home, Icons.Default.Home),
+    ARMORY(R.string.nav_armory, Icons.Default.Storefront),
     ARENAS(R.string.nav_arena, Icons.Default.TrackChanges),
     FRIENDS(R.string.nav_friends, Icons.Default.Group),
     PROFILE(R.string.nav_profile, Icons.Default.Person),
@@ -129,6 +132,7 @@ private fun HoloStrikeApp() {
     when (screen) {
         ActiveScreen.LOBBY -> LobbyScreen(
             matchState = matchState,
+            profile = profile,
             onBack = {
                 matchVm.leaveRoom()
                 screen = ActiveScreen.HUB
@@ -144,8 +148,17 @@ private fun HoloStrikeApp() {
                 matchVm.clearBanner()
                 screen = ActiveScreen.PLACER
             },
-            onStartMatch = {
-                matchVm.startMatch()
+            onOpenArmory = {
+                currentTab = HubTab.ARMORY
+                screen = ActiveScreen.HUB
+            },
+            onClearBanner = matchVm::clearBanner,
+            onStartMatch = { starter ->
+                matchVm.startMatch(
+                    starterWeapon = starter,
+                    ownedWeapons = profile.ownedWeapons,
+                    weaponLevels = profile.weaponLevels,
+                )
                 screen = ActiveScreen.MATCH
             },
         )
@@ -204,12 +217,22 @@ private fun HoloStrikeApp() {
                     shotsFired = matchState.shotsFired,
                     shotsHit = matchState.shotsHit,
                     strangersBlocked = matchState.strangersBlocked,
+                    pointsEarned = matchState.pointsEarned,
                 )
                 matchVm.markSummaryRecorded()
             },
             onRematch = {
-                matchVm.startMatch()
+                matchVm.startMatch(
+                    starterWeapon = profile.preferredWeapon,
+                    ownedWeapons = profile.ownedWeapons,
+                    weaponLevels = profile.weaponLevels,
+                )
                 screen = ActiveScreen.MATCH
+            },
+            onOpenArmory = {
+                matchVm.leaveRoom()
+                currentTab = HubTab.ARMORY
+                screen = ActiveScreen.HUB
             },
             onReturnHome = {
                 matchVm.leaveRoom()
@@ -236,7 +259,15 @@ private fun HoloStrikeApp() {
                                 }
                             },
                             onOpenFriends = { currentTab = HubTab.FRIENDS },
+                            onOpenArmory = { currentTab = HubTab.ARMORY },
                             onClearError = matchVm::clearBanner,
+                        )
+                        HubTab.ARMORY -> ArmoryScreen(
+                            uiState = hubState,
+                            onBuyWeapon = hubVm::buyWeapon,
+                            onUpgradeWeapon = hubVm::upgradeWeapon,
+                            onEquipWeapon = hubVm::equipWeapon,
+                            onClearMessages = hubVm::clearMessages,
                         )
                         HubTab.ARENAS -> ProfileScreen(
                             uiState = hubState,

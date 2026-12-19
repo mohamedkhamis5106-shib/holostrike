@@ -1,6 +1,6 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -31,9 +31,9 @@ private val HoloColorScheme = darkColorScheme(
 )
 
 val HoloShapes = Shapes(
-    small = CutCornerShape(topStart = 8.dp, bottomEnd = 8.dp),
-    medium = CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp),
-    large = CutCornerShape(topStart = 16.dp, bottomEnd = 16.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
 )
 
 @Composable

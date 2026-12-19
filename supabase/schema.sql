@@ -10,8 +10,11 @@ create table if not exists public.profiles (
   display_name text not null,
   callsign text not null,
   operator_code text not null unique,
-  emblem_color_hex text not null default '#00E5FF',
+  emblem_color_hex text not null default '#22D3EE',
   preferred_weapon text not null default 'PULSE_PISTOL',
+  points integer not null default 250,
+  owned_weapons jsonb not null default '["PULSE_PISTOL"]'::jsonb,
+  weapon_levels jsonb not null default '{"PULSE_PISTOL":1}'::jsonb,
   matches_played integer not null default 0,
   wins integer not null default 0,
   eliminations integer not null default 0,
@@ -23,6 +26,11 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Add progression columns safely if upgrading an existing database
+alter table public.profiles add column if not exists points integer not null default 250;
+alter table public.profiles add column if not exists owned_weapons jsonb not null default '["PULSE_PISTOL"]'::jsonb;
+alter table public.profiles add column if not exists weapon_levels jsonb not null default '{"PULSE_PISTOL":1}'::jsonb;
 
 -- 2. Friend Whitelist Requests
 create table if not exists public.friend_requests (
@@ -78,7 +86,7 @@ create table if not exists public.room_players (
   room_id uuid not null references public.rooms(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
   callsign text not null,
-  emblem_color_hex text not null default '#00E5FF',
+  emblem_color_hex text not null default '#22D3EE',
   team text not null default 'NONE' check (team in ('NONE', 'RED', 'BLUE')),
   is_ready boolean not null default false,
   is_scanned boolean not null default false,
@@ -147,7 +155,7 @@ create table if not exists public.match_events (
   created_at timestamptz not null default now()
 );
 
--- Indexes for fast polling/queries
+-- Indexes
 create index if not exists idx_profiles_operator_code on public.profiles(operator_code);
 create index if not exists idx_rooms_code on public.rooms(code);
 create index if not exists idx_room_targets_room on public.room_targets(room_id);
@@ -155,7 +163,7 @@ create index if not exists idx_loot_drops_room on public.loot_drops(room_id);
 create index if not exists idx_match_events_room_time on public.match_events(room_id, created_at desc);
 
 -- =========================================================================
--- Enable Row Level Security (Zero-Trust Whitelist Enforcement)
+-- Enable Row Level Security
 -- =========================================================================
 alter table public.profiles enable row level security;
 alter table public.friend_requests enable row level security;
@@ -167,49 +175,58 @@ alter table public.room_targets enable row level security;
 alter table public.loot_drops enable row level security;
 alter table public.match_events enable row level security;
 
--- Profiles: authenticated users can discover operator codes/callsigns, update only own row
+drop policy if exists "profiles_select_authenticated" on public.profiles;
 create policy "profiles_select_authenticated" on public.profiles
   for select to authenticated using (true);
+drop policy if exists "profiles_insert_own" on public.profiles;
 create policy "profiles_insert_own" on public.profiles
   for insert to authenticated with check (auth.uid() = id);
+drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own" on public.profiles
   for update to authenticated using (auth.uid() = id) with check (auth.uid() = id);
 
--- Friend Requests: sender or recipient can read; sender creates; recipient updates status
+drop policy if exists "friend_req_select" on public.friend_requests;
 create policy "friend_req_select" on public.friend_requests
   for select to authenticated using (auth.uid() = from_uid or auth.uid() = to_uid);
+drop policy if exists "friend_req_insert" on public.friend_requests;
 create policy "friend_req_insert" on public.friend_requests
   for insert to authenticated with check (auth.uid() = from_uid);
+drop policy if exists "friend_req_update" on public.friend_requests;
 create policy "friend_req_update" on public.friend_requests
   for update to authenticated using (auth.uid() = to_uid or auth.uid() = from_uid);
+drop policy if exists "friend_req_delete" on public.friend_requests;
 create policy "friend_req_delete" on public.friend_requests
   for delete to authenticated using (auth.uid() = from_uid or auth.uid() = to_uid);
 
--- Friendships: owner reads/writes own whitelist
+drop policy if exists "friendships_select" on public.friendships;
 create policy "friendships_select" on public.friendships
   for select to authenticated using (auth.uid() = user_id or auth.uid() = friend_id);
+drop policy if exists "friendships_insert" on public.friendships;
 create policy "friendships_insert" on public.friendships
   for insert to authenticated with check (auth.uid() = user_id or auth.uid() = friend_id);
+drop policy if exists "friendships_delete" on public.friendships;
 create policy "friendships_delete" on public.friendships
   for delete to authenticated using (auth.uid() = user_id or auth.uid() = friend_id);
 
--- Arenas: strictly private to owner
+drop policy if exists "arenas_all_own" on public.arenas;
 create policy "arenas_all_own" on public.arenas
   for all to authenticated using (auth.uid() = owner_id) with check (auth.uid() = owner_id);
 
--- Rooms: ONLY host or whitelisted allowed_uids can view; only host modifies room settings
+drop policy if exists "rooms_select_whitelisted" on public.rooms;
 create policy "rooms_select_whitelisted" on public.rooms
   for select to authenticated using (auth.uid() = host_uid or auth.uid() = any(allowed_uids));
+drop policy if exists "rooms_insert_host" on public.rooms;
 create policy "rooms_insert_host" on public.rooms
   for insert to authenticated with check (auth.uid() = host_uid and auth.uid() = any(allowed_uids));
+drop policy if exists "rooms_update_whitelisted" on public.rooms;
 create policy "rooms_update_whitelisted" on public.rooms
   for update to authenticated
   using (auth.uid() = host_uid or auth.uid() = any(allowed_uids))
   with check (auth.uid() = host_uid or auth.uid() = any(allowed_uids));
+drop policy if exists "rooms_delete_host" on public.rooms;
 create policy "rooms_delete_host" on public.rooms
   for delete to authenticated using (auth.uid() = host_uid);
 
--- Helper check for whitelist membership
 create or replace function public.is_room_whitelisted(p_room_id uuid)
 returns boolean language sql security definer stable as $$
   select exists (
@@ -219,31 +236,38 @@ returns boolean language sql security definer stable as $$
   );
 $$;
 
+drop policy if exists "room_players_select" on public.room_players;
 create policy "room_players_select" on public.room_players
   for select to authenticated using (public.is_room_whitelisted(room_id));
+drop policy if exists "room_players_insert" on public.room_players;
 create policy "room_players_insert" on public.room_players
   for insert to authenticated with check (public.is_room_whitelisted(room_id) and auth.uid() = user_id);
+drop policy if exists "room_players_update" on public.room_players;
 create policy "room_players_update" on public.room_players
   for update to authenticated using (public.is_room_whitelisted(room_id));
+drop policy if exists "room_players_delete" on public.room_players;
 create policy "room_players_delete" on public.room_players
   for delete to authenticated using (public.is_room_whitelisted(room_id));
 
+drop policy if exists "room_targets_all" on public.room_targets;
 create policy "room_targets_all" on public.room_targets
   for all to authenticated
   using (public.is_room_whitelisted(room_id))
   with check (public.is_room_whitelisted(room_id));
 
+drop policy if exists "loot_drops_all" on public.loot_drops;
 create policy "loot_drops_all" on public.loot_drops
   for all to authenticated
   using (public.is_room_whitelisted(room_id))
   with check (public.is_room_whitelisted(room_id));
 
+drop policy if exists "match_events_select" on public.match_events;
 create policy "match_events_select" on public.match_events
   for select to authenticated using (public.is_room_whitelisted(room_id));
+drop policy if exists "match_events_insert" on public.match_events;
 create policy "match_events_insert" on public.match_events
   for insert to authenticated with check (public.is_room_whitelisted(room_id) and auth.uid() = actor_uid);
 
--- Atomic RPC: Accept friend request and create mutual whitelist rows
 create or replace function public.accept_friend_request(p_request_id uuid)
 returns void language plpgsql security definer as $$
 declare
@@ -259,7 +283,6 @@ begin
 end;
 $$;
 
--- Atomic RPC: Join room strictly checking whitelist
 create or replace function public.join_room_by_code(p_code text)
 returns public.rooms language plpgsql security definer as $$
 declare
@@ -281,3 +304,6 @@ begin
   return v_room;
 end;
 $$;
+
+-- Force PostgREST to reload schema cache immediately
+notify pgrst, 'reload schema';

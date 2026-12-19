@@ -50,6 +50,7 @@ data class MatchHudState(
     val bannerMessage: String? = null,
     // Active weapon & match telemetry
     val unlockedWeapons: List<WeaponSpec> = listOf(WeaponSpec.PULSE_PISTOL),
+    val weaponLevels: Map<WeaponSpec, Int> = mapOf(WeaponSpec.PULSE_PISTOL to 1),
     val currentWeapon: WeaponSpec = WeaponSpec.PULSE_PISTOL,
     val ammoInMag: Int = WeaponSpec.PULSE_PISTOL.magSize,
     val isReloading: Boolean = false,
@@ -65,6 +66,7 @@ data class MatchHudState(
     val shotsFired: Int = 0,
     val shotsHit: Int = 0,
     val strangersBlocked: Int = 0,
+    val pointsEarned: Int = 0,
     // Live ML Kit detections
     val detections: List<DetectedPersonOverlay> = emptyList(),
     val lastQrScanned: String? = null,
@@ -75,6 +77,8 @@ data class MatchHudState(
     val didWin: Boolean = false,
     val matchSummaryRecorded: Boolean = false,
 ) {
+    fun levelOf(weapon: WeaponSpec): Int = (weaponLevels[weapon] ?: 1).coerceIn(1, weapon.maxLevel)
+
     val me: RoomPlayer?
         get() = players.firstOrNull { it.userId == myUid }
 
@@ -113,11 +117,12 @@ class ArMatchViewModel(
         viewModelScope.launch {
             _state.update { it.copy(isBusy = true, errorMessage = null, myUid = host.id) }
             repository.createRoom(host, mode, friends).fold(
-                onSuccess = { snap ->
-                    val defaultWeapons = listOf(host.preferredWeapon, WeaponSpec.PULSE_PISTOL).distinct()
-                    // Seed enrolled friend slots so hosts can scan them in-room right away even in Local Mode
+                onSuccess = { (snap, notice) ->
+                    val defaultWeapons = (host.ownedWeapons + host.preferredWeapon + WeaponSpec.PULSE_PISTOL).distinct()
+                    val starter = if (defaultWeapons.contains(host.preferredWeapon)) host.preferredWeapon else defaultWeapons.first()
+                    // Seed enrolled friend slots so hosts can scan them in-room right away even in Local / fallback mode
                     val roster = snap.players.toMutableList()
-                    if (friends.isNotEmpty() && !repository.isSupabaseConfigured) {
+                    if (friends.isNotEmpty() && (!repository.isSupabaseConfigured || notice != null)) {
                         friends.forEachIndexed { idx, f ->
                             if (roster.none { it.userId == f.userId }) {
                                 roster.add(
@@ -145,13 +150,18 @@ class ArMatchViewModel(
                             lootDrops = snap.lootDrops,
                             events = snap.events,
                             unlockedWeapons = defaultWeapons,
-                            currentWeapon = host.preferredWeapon,
-                            ammoInMag = host.preferredWeapon.magSize,
+                            weaponLevels = host.weaponLevels,
+                            currentWeapon = starter,
+                            ammoInMag = starter.magSizeAtLevel(host.levelOf(starter)),
                             timeRemainingSec = snap.room.durationSeconds,
+                            pointsEarned = 0,
+                            bannerMessage = notice,
                             matchSummaryRecorded = false,
                         )
                     }
-                    startPolling(snap.room.id)
+                    if (notice == null) {
+                        startPolling(snap.room.id)
+                    }
                     onCreated()
                 },
                 onFailure = { e ->
@@ -170,6 +180,8 @@ class ArMatchViewModel(
             _state.update { it.copy(isBusy = true, errorMessage = null, myUid = user.id) }
             repository.joinRoomByCode(user, code).fold(
                 onSuccess = { snap ->
+                    val defaultWeapons = (user.ownedWeapons + user.preferredWeapon + WeaponSpec.PULSE_PISTOL).distinct()
+                    val starter = if (defaultWeapons.contains(user.preferredWeapon)) user.preferredWeapon else defaultWeapons.first()
                     _state.update {
                         it.copy(
                             isBusy = false,
@@ -178,10 +190,12 @@ class ArMatchViewModel(
                             targets = snap.targets,
                             lootDrops = snap.lootDrops,
                             events = snap.events,
-                            unlockedWeapons = listOf(user.preferredWeapon, WeaponSpec.PULSE_PISTOL).distinct(),
-                            currentWeapon = user.preferredWeapon,
-                            ammoInMag = user.preferredWeapon.magSize,
+                            unlockedWeapons = defaultWeapons,
+                            weaponLevels = user.weaponLevels,
+                            currentWeapon = starter,
+                            ammoInMag = starter.magSizeAtLevel(user.levelOf(starter)),
                             timeRemainingSec = snap.room.durationSeconds,
+                            pointsEarned = 0,
                             matchSummaryRecorded = false,
                         )
                     }
@@ -376,9 +390,21 @@ class ArMatchViewModel(
 
     // ---- Match Lifecycle ----
 
-    fun startMatch() {
+    fun startMatch(
+        starterWeapon: WeaponSpec? = null,
+        ownedWeapons: List<WeaponSpec>? = null,
+        weaponLevels: Map<WeaponSpec, Int>? = null,
+    ) {
         val s = _state.value
         val room = s.room ?: return
+        val nextLevels = weaponLevels ?: s.weaponLevels
+        val baseUnlocked = (ownedWeapons ?: s.unlockedWeapons).ifEmpty { listOf(WeaponSpec.PULSE_PISTOL) }
+        val chosen = (starterWeapon ?: s.currentWeapon).let {
+            if (baseUnlocked.contains(it)) it else baseUnlocked.first()
+        }
+        val nextUnlocked = (baseUnlocked + chosen).distinct()
+        val chosenLevel = (nextLevels[chosen] ?: 1).coerceIn(1, chosen.maxLevel)
+
         val targets = if (s.targets.isEmpty()) seedQuickRoomTargetsIfEmpty(room, s.myUid) else s.targets.map {
             it.copy(hp = it.maxHp, isActive = true)
         }
@@ -389,6 +415,7 @@ class ArMatchViewModel(
                 shield = 0,
                 state = PlayerState.ALIVE,
                 aidKits = 1,
+                equippedWeapon = if (it.userId == s.myUid) chosen else it.equippedWeapon,
                 activePowerUp = null,
                 powerUpExpiresAtMillis = 0L,
                 kills = 0,
@@ -416,11 +443,15 @@ class ArMatchViewModel(
                 shotsFired = 0,
                 shotsHit = 0,
                 strangersBlocked = 0,
-                ammoInMag = it.currentWeapon.magSize,
+                pointsEarned = 0,
+                unlockedWeapons = nextUnlocked,
+                weaponLevels = nextLevels,
+                currentWeapon = chosen,
+                ammoInMag = chosen.magSizeAtLevel(chosenLevel),
                 isReloading = false,
                 reviveProgress = 0f,
                 matchSummaryRecorded = false,
-                bannerMessage = "MATCH LIVE · Aim crosshair & tap FIRE",
+                bannerMessage = "MATCH LIVE · ${chosen.label} (Lv $chosenLevel)",
             )
         }
         viewModelScope.launch {
@@ -523,10 +554,11 @@ class ArMatchViewModel(
     fun switchWeapon(weapon: WeaponSpec) {
         if (!_state.value.unlockedWeapons.contains(weapon)) return
         reloadJob?.cancel()
+        val lvl = _state.value.levelOf(weapon)
         _state.update {
             it.copy(
                 currentWeapon = weapon,
-                ammoInMag = weapon.magSize,
+                ammoInMag = weapon.magSizeAtLevel(lvl),
                 isReloading = false,
             )
         }
@@ -534,16 +566,18 @@ class ArMatchViewModel(
 
     fun reloadWeapon(feedback: TacticalFeedback, sound: Boolean) {
         val s = _state.value
-        if (s.isReloading || s.ammoInMag >= s.currentWeapon.magSize) return
+        val lvl = s.levelOf(s.currentWeapon)
+        val maxMag = s.currentWeapon.magSizeAtLevel(lvl)
+        if (s.isReloading || s.ammoInMag >= maxMag) return
         feedback.playReload(sound)
         _state.update { it.copy(isReloading = true) }
         reloadJob?.cancel()
         reloadJob = viewModelScope.launch {
-            delay(s.currentWeapon.reloadMs)
+            delay(s.currentWeapon.reloadMsAtLevel(lvl))
             _state.update {
                 it.copy(
                     isReloading = false,
-                    ammoInMag = it.currentWeapon.magSize,
+                    ammoInMag = it.currentWeapon.magSizeAtLevel(it.levelOf(it.currentWeapon)),
                 )
             }
         }
@@ -571,7 +605,8 @@ class ArMatchViewModel(
         }
 
         val dmgMultiplier = if (s.activePowerUp == PowerUpSpec.OVERCHARGE) 1.5f else 1.0f
-        val damage = (s.currentWeapon.damage * dmgMultiplier).toInt()
+        val baseDmg = s.currentWeapon.damageAtLevel(s.levelOf(s.currentWeapon))
+        val damage = (baseDmg * dmgMultiplier).toInt()
         feedback.playShot(sound, haptics)
 
         _state.update {
@@ -663,12 +698,14 @@ class ArMatchViewModel(
         updatePlayerLocal(updatedAttacker)
 
         feedback.playHit(sound, haptics)
+        val ptsReward = if (downed) 120 else 25
         _state.update {
             it.copy(
                 hitmarkerMillis = now,
                 hitmarkerIsCrit = downed || weapon == WeaponSpec.RAIL_SNIPER,
                 shotsHit = it.shotsHit + 1,
-                bannerMessage = if (downed) "DOWNED ${victim.callsign} (+250)" else "HIT ${victim.callsign} -$damage",
+                pointsEarned = it.pointsEarned + ptsReward,
+                bannerMessage = if (downed) "DOWNED ${victim.callsign} (+$ptsReward pts)" else "HIT ${victim.callsign} -$damage (+$ptsReward pts)",
             )
         }
         postLocalAndRemoteEvent(
@@ -712,6 +749,7 @@ class ArMatchViewModel(
                 Team.NONE -> room
             }
         }
+        val ptsReward = if (destroyed) (target.points * 0.6f).toInt() else 15
         _state.update {
             it.copy(
                 room = nextRoom,
@@ -719,10 +757,11 @@ class ArMatchViewModel(
                 hitmarkerMillis = now,
                 hitmarkerIsCrit = destroyed,
                 shotsHit = it.shotsHit + 1,
+                pointsEarned = it.pointsEarned + ptsReward,
                 bannerMessage = if (destroyed) {
-                    "${target.type.label.uppercase()} CLEARED +$bonusScore"
+                    "${target.type.label.uppercase()} CLEARED · +$ptsReward pts"
                 } else {
-                    "${target.furnitureTag.label} HIT -$damage"
+                    "${target.furnitureTag.label} HIT -$damage · +$ptsReward pts"
                 },
             )
         }
@@ -776,7 +815,8 @@ class ArMatchViewModel(
                 room = nextRoom,
                 targets = respawned,
                 lootDrops = it.lootDrops + bonusLoot,
-                bannerMessage = "WAVE ${nextWave - 1} CLEARED · WAVE $nextWave INBOUND",
+                pointsEarned = it.pointsEarned + 150,
+                bannerMessage = "WAVE ${nextWave - 1} CLEARED (+150 pts) · WAVE $nextWave INBOUND",
             )
         }
         viewModelScope.launch {
@@ -804,9 +844,9 @@ class ArMatchViewModel(
                 val spec = runCatching { WeaponSpec.valueOf(drop.itemId) }.getOrDefault(WeaponSpec.BURST_RIFLE)
                 nextUnlocked = (nextUnlocked + spec).distinct()
                 nextWeapon = spec
-                nextAmmo = spec.magSize
+                nextAmmo = spec.magSizeAtLevel(s.levelOf(spec))
                 updatedMe = me.copy(equippedWeapon = spec)
-                "EQUIPPED ${spec.label.uppercase()}"
+                "EQUIPPED ${spec.label.uppercase()} (Lv ${s.levelOf(spec)})"
             }
             LootCategory.POWER_UP -> {
                 val p = runCatching { PowerUpSpec.valueOf(drop.itemId) }.getOrDefault(PowerUpSpec.OVERCHARGE)
@@ -911,7 +951,8 @@ class ArMatchViewModel(
                 (me?.team == Team.RED && room.redScore >= room.blueScore)
             GameMode.FFA -> (me?.score ?: 0) >= topScore && (me?.score ?: 0) > 0
         }
-        _state.update { it.copy(room = finishedRoom, didWin = won) }
+        val winBonus = if (won) 100 else 0
+        _state.update { it.copy(room = finishedRoom, didWin = won, pointsEarned = it.pointsEarned + winBonus) }
         viewModelScope.launch { repository.syncRoomState(finishedRoom) }
     }
 

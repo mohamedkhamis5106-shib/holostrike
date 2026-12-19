@@ -74,12 +74,35 @@ enum class WeaponSpec(
     val hitRadiusDeg: Float,
     val color: Color,
     val tag: String,
+    val buyCost: Int,
+    val baseUpgradeCost: Int,
+    val maxLevel: Int = 5,
 ) {
-    PULSE_PISTOL("Pulse Pistol", 24, 12, 240L, 1100L, 1.0f, 11f, HoloCyan, "SIDEARM"),
-    PLASMA_SMG("Plasma SMG", 16, 28, 110L, 1300L, 1.25f, 12f, TeamBlue, "RAPID"),
-    SCATTER_SHOTGUN("Scatter Shotgun", 46, 6, 560L, 1700L, 1.8f, 18f, LootAmber, "CLOSE"),
-    BURST_RIFLE("Burst Rifle", 32, 18, 320L, 1450L, 1.05f, 11f, AidEmerald, "TACTICAL"),
-    RAIL_SNIPER("Rail Sniper", 80, 4, 900L, 2000L, 0.7f, 8.5f, TeamRed, "PRECISION"),
+    PULSE_PISTOL("Pulse Pistol", 24, 12, 240L, 1100L, 1.0f, 11f, HoloCyan, "SIDEARM", 0, 100),
+    PLASMA_SMG("Plasma SMG", 16, 28, 110L, 1300L, 1.25f, 12f, TeamBlue, "RAPID", 250, 120),
+    BURST_RIFLE("Burst Rifle", 32, 18, 320L, 1450L, 1.05f, 11f, AidEmerald, "TACTICAL", 350, 140),
+    SCATTER_SHOTGUN("Scatter Shotgun", 46, 6, 560L, 1700L, 1.8f, 18f, LootAmber, "CLOSE", 450, 160),
+    RAIL_SNIPER("Rail Sniper", 80, 4, 900L, 2000L, 0.7f, 8.5f, TeamRed, "PRECISION", 650, 200);
+
+    fun upgradeCostFor(currentLevel: Int): Int {
+        val lvl = currentLevel.coerceIn(1, maxLevel)
+        return (baseUpgradeCost * (1f + (lvl - 1) * 0.65f)).toInt()
+    }
+
+    fun damageAtLevel(level: Int): Int {
+        val lvl = level.coerceIn(1, maxLevel)
+        return (damage * (1f + (lvl - 1) * 0.18f)).toInt()
+    }
+
+    fun magSizeAtLevel(level: Int): Int {
+        val lvl = level.coerceIn(1, maxLevel)
+        return (magSize * (1f + (lvl - 1) * 0.15f)).toInt()
+    }
+
+    fun reloadMsAtLevel(level: Int): Long {
+        val lvl = level.coerceIn(1, maxLevel)
+        return (reloadMs * (1f - (lvl - 1) * 0.1f).coerceAtLeast(0.5f)).toLong()
+    }
 }
 
 enum class PowerUpSpec(
@@ -142,8 +165,11 @@ data class UserProfile(
     val displayName: String,
     val callsign: String,
     val operatorCode: String,
-    val emblemColorHex: String = "#00E5FF",
+    val emblemColorHex: String = "#22D3EE",
     val preferredWeapon: WeaponSpec = WeaponSpec.PULSE_PISTOL,
+    val points: Int = 250,
+    val ownedWeapons: List<WeaponSpec> = listOf(WeaponSpec.PULSE_PISTOL),
+    val weaponLevels: Map<WeaponSpec, Int> = mapOf(WeaponSpec.PULSE_PISTOL to 1),
     val matchesPlayed: Int = 0,
     val wins: Int = 0,
     val eliminations: Int = 0,
@@ -155,6 +181,10 @@ data class UserProfile(
 ) {
     val accuracyPercent: Int
         get() = if (shotsFired <= 0) 0 else ((shotsHit.toFloat() / shotsFired) * 100f).toInt().coerceIn(0, 100)
+
+    fun levelOf(weapon: WeaponSpec): Int = (weaponLevels[weapon] ?: 1).coerceIn(1, weapon.maxLevel)
+
+    fun owns(weapon: WeaponSpec): Boolean = ownedWeapons.contains(weapon)
 }
 
 data class FriendEntry(

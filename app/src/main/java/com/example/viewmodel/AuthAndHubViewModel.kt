@@ -61,43 +61,78 @@ class AuthAndHubViewModel(application: Application) : AndroidViewModel(applicati
         _state.update { it.copy(statusMessage = null, errorMessage = null) }
     }
 
+    private fun isValidEmail(email: String): Boolean {
+        val clean = email.trim()
+        return clean.contains("@") && clean.substringAfter("@").contains(".") && !clean.contains(" ")
+    }
+
     fun signInCloud(email: String, password: String) {
-        if (email.isBlank() || password.length < 6) {
-            _state.update { it.copy(errorMessage = "Enter a valid email and password (6+ characters).") }
+        if (!isValidEmail(email)) {
+            _state.update { it.copy(errorMessage = "Please enter a valid email address.") }
+            return
+        }
+        if (password.length < 6) {
+            _state.update { it.copy(errorMessage = "Password needs at least 6 characters.") }
             return
         }
         viewModelScope.launch {
             _state.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
-            repository.signInCloud(email, password).fold(
+            repository.signInCloud(email.trim(), password).fold(
                 onSuccess = { p ->
                     _state.update {
-                        it.copy(isBusy = false, profile = p, isLocalMode = false, statusMessage = "Signed in as ${p.callsign}.")
+                        it.copy(isBusy = false, profile = p, isLocalMode = false, statusMessage = "Welcome back, ${p.callsign}!")
                     }
                     refreshSocialAndArenas(p.id)
                 },
                 onFailure = { e ->
-                    _state.update { it.copy(isBusy = false, errorMessage = e.message ?: "Sign-in failed.") }
+                    _state.update { it.copy(isBusy = false, errorMessage = e.message ?: "Couldn't sign in right now.") }
                 }
             )
         }
     }
 
     fun signUpCloud(email: String, password: String, callsign: String) {
-        if (email.isBlank() || password.length < 6 || callsign.isBlank()) {
-            _state.update { it.copy(errorMessage = "Fill in callsign, email, and 6+ character password.") }
+        if (callsign.trim().length < 2) {
+            _state.update { it.copy(errorMessage = "Please pick a nickname (at least 2 letters).") }
+            return
+        }
+        if (!isValidEmail(email)) {
+            _state.update { it.copy(errorMessage = "Please enter a valid email address.") }
+            return
+        }
+        if (password.length < 6) {
+            _state.update { it.copy(errorMessage = "Please choose a password with at least 6 characters.") }
             return
         }
         viewModelScope.launch {
             _state.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
-            repository.signUpCloud(email, password, callsign).fold(
-                onSuccess = { p ->
-                    _state.update {
-                        it.copy(isBusy = false, profile = p, isLocalMode = false, statusMessage = "Operator ${p.callsign} registered.")
+            repository.signUpCloud(email.trim(), password, callsign.trim()).fold(
+                onSuccess = { result ->
+                    when (result) {
+                        is GameRepository.CloudSignUpResult.ConfirmationRequired -> {
+                            _state.update {
+                                it.copy(
+                                    isBusy = false,
+                                    errorMessage = null,
+                                    statusMessage = "Account created! Check ${result.email} for the confirmation link, then sign in.",
+                                )
+                            }
+                        }
+                        is GameRepository.CloudSignUpResult.SignedIn -> {
+                            _state.update {
+                                it.copy(
+                                    isBusy = false,
+                                    profile = result.profile,
+                                    isLocalMode = false,
+                                    statusMessage = result.warning ?: "Welcome, ${result.profile.callsign}!",
+                                )
+                            }
+                            refreshSocialAndArenas(result.profile.id)
+                        }
                     }
-                    refreshSocialAndArenas(p.id)
                 },
                 onFailure = { e ->
-                    _state.update { it.copy(isBusy = false, errorMessage = e.message ?: "Registration failed.") }
+                    _state.update { it.copy(isBusy = false, errorMessage = e.message ?: "Couldn't create your account right now.") }
                 }
             )
         }
@@ -150,6 +185,49 @@ class AuthAndHubViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun buyWeapon(weapon: WeaponSpec) {
+        val p = _state.value.profile ?: return
+        if (p.owns(weapon)) return
+        if (p.points < weapon.buyCost) {
+            _state.update { it.copy(errorMessage = "Need ${weapon.buyCost - p.points} more points to unlock ${weapon.label}.") }
+            return
+        }
+        val updated = p.copy(
+            points = p.points - weapon.buyCost,
+            ownedWeapons = (p.ownedWeapons + weapon).distinct(),
+            weaponLevels = p.weaponLevels + (weapon to 1),
+            preferredWeapon = weapon,
+        )
+        _state.update { it.copy(profile = updated, errorMessage = null, statusMessage = "Unlocked & equipped ${weapon.label}!") }
+        viewModelScope.launch { repository.updateProfile(updated) }
+    }
+
+    fun upgradeWeapon(weapon: WeaponSpec) {
+        val p = _state.value.profile ?: return
+        if (!p.owns(weapon)) return
+        val lvl = p.levelOf(weapon)
+        if (lvl >= weapon.maxLevel) return
+        val cost = weapon.upgradeCostFor(lvl)
+        if (p.points < cost) {
+            _state.update { it.copy(errorMessage = "Need ${cost - p.points} more points to upgrade ${weapon.label}.") }
+            return
+        }
+        val updated = p.copy(
+            points = p.points - cost,
+            weaponLevels = p.weaponLevels + (weapon to (lvl + 1)),
+        )
+        _state.update { it.copy(profile = updated, errorMessage = null, statusMessage = "${weapon.label} upgraded to Lv ${lvl + 1}!") }
+        viewModelScope.launch { repository.updateProfile(updated) }
+    }
+
+    fun equipWeapon(weapon: WeaponSpec) {
+        val p = _state.value.profile ?: return
+        if (!p.owns(weapon)) return
+        val updated = p.copy(preferredWeapon = weapon)
+        _state.update { it.copy(profile = updated, statusMessage = "${weapon.label} equipped as default.") }
+        viewModelScope.launch { repository.updateProfile(updated) }
+    }
+
     fun applyMatchStats(
         won: Boolean,
         kills: Int,
@@ -158,9 +236,11 @@ class AuthAndHubViewModel(application: Application) : AndroidViewModel(applicati
         shotsFired: Int,
         shotsHit: Int,
         strangersBlocked: Int,
+        pointsEarned: Int,
     ) {
         val p = _state.value.profile ?: return
         val updated = p.copy(
+            points = p.points + pointsEarned.coerceAtLeast(0),
             matchesPlayed = p.matchesPlayed + 1,
             wins = p.wins + if (won) 1 else 0,
             eliminations = p.eliminations + kills,

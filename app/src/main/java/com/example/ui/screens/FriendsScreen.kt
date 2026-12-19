@@ -103,11 +103,11 @@ fun FriendsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column {
-                        Text("FRIEND WHITELIST", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
-                        Text("Only whitelisted accounts can enter your rooms", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        Text("Your Friends", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
+                        Text("Only added friends can join your rooms and play", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                     }
                     IconButton(onClick = onRefresh, modifier = Modifier.testTag("refresh_friends_button")) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh whitelist", tint = HoloCyan)
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh friends", tint = HoloCyan)
                     }
                 }
 
@@ -126,10 +126,10 @@ fun FriendsScreen(
                             )
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            HoloBadge("YOUR VERIFIED BADGE", HoloCyan, icon = Icons.Default.VerifiedUser)
+                            HoloBadge("Your Friend Code", HoloCyan, icon = Icons.Default.VerifiedUser)
                             Text(profile.callsign, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                             Text(profile.operatorCode, style = MaterialTheme.typography.headlineMedium, color = HoloCyan)
-                            Text("Friends scan this code or enter your ID", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            Text("Share this code or QR with friends", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                         }
                     }
                 }
@@ -137,12 +137,13 @@ fun FriendsScreen(
                 // Add Friend Form
                 HoloPanel(accent = AidEmerald) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("ADD TRUSTED ACCOUNT", style = MaterialTheme.typography.titleLarge, color = AidEmerald)
+                        Text("Add a Friend", style = MaterialTheme.typography.titleLarge, color = AidEmerald)
                         OutlinedTextField(
                             value = friendCode,
                             onValueChange = { friendCode = it.uppercase().take(10) },
-                            label = { Text("Operator Code (e.g. HS-8K2P4)") },
+                            label = { Text("Friend Code (e.g. HS-8K2P4)") },
                             singleLine = true,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                             colors = fieldColors,
                             modifier = Modifier.fillMaxWidth().testTag("friend_code_input"),
                         )
@@ -150,14 +151,15 @@ fun FriendsScreen(
                             OutlinedTextField(
                                 value = nickname,
                                 onValueChange = { nickname = it.take(12) },
-                                label = { Text("Callsign (for local whitelist slot)") },
+                                label = { Text("Friend's Nickname") },
                                 singleLine = true,
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                                 colors = fieldColors,
                                 modifier = Modifier.fillMaxWidth().testTag("friend_name_input"),
                             )
                         }
                         HoloPrimaryButton(
-                            text = if (uiState.isLocalMode || !uiState.isSupabaseConfigured) "Add To Whitelist" else "Send Whitelist Invite",
+                            text = if (uiState.isLocalMode || !uiState.isSupabaseConfigured) "Add Friend" else "Send Friend Invite",
                             icon = Icons.Default.PersonAdd,
                             accent = AidEmerald,
                             isLoading = uiState.isBusy,
@@ -179,7 +181,7 @@ fun FriendsScreen(
 
                 // Incoming requests (Supabase Cloud)
                 if (uiState.incomingRequests.isNotEmpty()) {
-                    Text("PENDING INVITES", style = MaterialTheme.typography.titleLarge, color = LootAmber)
+                    Text("Pending Invites", style = MaterialTheme.typography.titleLarge, color = LootAmber)
                     uiState.incomingRequests.forEach { req ->
                         HoloPanel(accent = LootAmber) {
                             Row(
@@ -188,7 +190,7 @@ fun FriendsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(req.fromCallsign, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                                    Text("Requests whitelist access", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                    Text("Wants to join your games", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                                 }
                                 IconButton(onClick = { onAcceptRequest(req.id) }) {
                                     Icon(Icons.Default.Check, contentDescription = "Accept", tint = AidEmerald)
@@ -202,7 +204,7 @@ fun FriendsScreen(
                 }
 
                 Text(
-                    text = "VERIFIED ACCOUNTS (${uiState.friends.size})",
+                    text = "Added Friends (${uiState.friends.size})",
                     style = MaterialTheme.typography.titleLarge,
                     color = TextPrimary,
                 )
@@ -221,9 +223,9 @@ fun FriendsScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(32.dp))
-                        Text("No friends whitelisted yet", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                        Text("No friends added yet", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                         Text(
-                            "Add a friend's Operator Code above so the room lobby & ML Kit scanner recognize them during matches.",
+                            "Add a friend's code above so they can join your living-room matches and get recognized by the camera.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary,
                         )
@@ -242,14 +244,14 @@ fun FriendsScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Box(
-                            modifier = Modifier.size(40.dp).background(HoloCyan.copy(alpha = 0.16f)),
+                            modifier = Modifier.size(42.dp).background(HoloCyan.copy(alpha = 0.16f), androidx.compose.foundation.shape.CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(friend.callsign.take(2), style = MaterialTheme.typography.titleLarge, color = HoloCyan)
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(friend.callsign, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                            Text("ID: ${friend.operatorCode} · WHITELISTED", style = MaterialTheme.typography.labelSmall, color = AidEmerald)
+                            Text("Code: ${friend.operatorCode} · Ready to play", style = MaterialTheme.typography.labelSmall, color = AidEmerald)
                         }
                         IconButton(onClick = { onRemoveFriend(friend.userId) }) {
                             Icon(Icons.Default.Delete, contentDescription = "Remove friend", tint = TeamRed)

@@ -158,9 +158,9 @@ fun ArTargetPlacerScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back), tint = TextPrimary)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("TARGET PLACER", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                    Text("Place Room Targets", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                     Text(
-                        text = String.format("HDG %.0f° · PITCH %.0f° · %d pinned", orientation.yawDeg, orientation.pitchDeg, matchState.targets.size),
+                        text = String.format("Heading %.0f° · %d targets placed", orientation.yawDeg, matchState.targets.size),
                         style = MaterialTheme.typography.labelSmall,
                         color = HoloCyan,
                     )

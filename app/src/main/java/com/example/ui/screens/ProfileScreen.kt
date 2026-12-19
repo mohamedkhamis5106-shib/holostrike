@@ -92,7 +92,7 @@ fun ProfileScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = if (showArenasFocus) "SAVED LIVING-ROOM ARENAS" else "OPERATOR PROFILE",
+                    text = if (showArenasFocus) "Saved Room Layouts" else "Your Profile",
                     style = MaterialTheme.typography.headlineMedium,
                     color = TextPrimary,
                 )
@@ -142,14 +142,14 @@ fun ProfileScreen(
                 HoloPanel(accent = HoloCyan) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            StatCell("MATCHES", "${profile.matchesPlayed}", TextPrimary)
-                            StatCell("WINS", "${profile.wins}", HoloCyan)
-                            StatCell("ELIMS", "${profile.eliminations}", TeamRed)
+                            StatCell("Games", "${profile.matchesPlayed}", TextPrimary)
+                            StatCell("Wins", "${profile.wins}", HoloCyan)
+                            StatCell("Tags", "${profile.eliminations}", TeamRed)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            StatCell("TARGETS HIT", "${profile.targetsHit}", LootAmber)
-                            StatCell("REVIVES", "${profile.revives}", AidEmerald)
-                            StatCell("BLOCKED", "${profile.strangerShotsBlocked}", TeamBlue)
+                            StatCell("Targets", "${profile.targetsHit}", LootAmber)
+                            StatCell("Revives", "${profile.revives}", AidEmerald)
+                            StatCell("Ignored", "${profile.strangerShotsBlocked}", TeamBlue)
                         }
                     }
                 }
@@ -158,15 +158,16 @@ fun ProfileScreen(
                     // Edit Operator Identity
                     HoloPanel(accent = Color(android.graphics.Color.parseColor(colorHex))) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("CUSTOMIZE IDENTITY", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                            Text("Edit Profile", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                             OutlinedTextField(
                                 value = callsign,
                                 onValueChange = { callsign = it.uppercase().take(12) },
-                                label = { Text("Callsign") },
+                                label = { Text("Nickname") },
                                 singleLine = true,
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth().testTag("profile_callsign_input"),
                             )
-                            Text("EMBLEM COLOR", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                            Text("Accent Color", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 EmblemColors.forEach { hex ->
                                     val c = Color(android.graphics.Color.parseColor(hex))
@@ -224,9 +225,9 @@ fun ProfileScreen(
                     // Audio / Haptics Settings
                     HoloPanel(accent = SlateOutline) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("OPTICS & FEEDBACK", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                            Text("Sound & Vibration", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Tactical Audio Cues", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
+                                Text("Sound Effects", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
                                 Switch(
                                     checked = uiState.soundEnabled,
                                     onCheckedChange = onToggleSound,
@@ -234,7 +235,7 @@ fun ProfileScreen(
                                 )
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Recoil Haptic Vibration", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
+                                Text("Haptic Feedback", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
                                 Switch(
                                     checked = uiState.hapticsEnabled,
                                     onCheckedChange = onToggleHaptics,

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudDone
@@ -23,13 +24,16 @@ import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -55,7 +60,6 @@ import com.example.ui.theme.HoloSecondaryButton
 import com.example.ui.theme.LootAmber
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SlateCard
-import com.example.ui.theme.TeamBlue
 import com.example.ui.theme.TeamRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -68,6 +72,7 @@ fun HomeHubScreen(
     onCreateRoom: (GameMode) -> Unit,
     onJoinRoom: (String) -> Unit,
     onOpenFriends: () -> Unit,
+    onOpenArmory: () -> Unit,
     onClearError: () -> Unit,
 ) {
     val profile = uiState.profile ?: return
@@ -89,13 +94,14 @@ fun HomeHubScreen(
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Hero Command Card
+                // Warm welcoming hero card
                 HoloPanel(
                     accent = HoloCyan,
+                    cornerRadius = 24.dp,
                     contentPadding = PaddingValues(0.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth().height(190.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().height(198.dp)) {
                         Image(
                             painter = painterResource(R.drawable.img_hero_arena),
                             contentDescription = stringResource(R.string.cd_hero_arena),
@@ -107,35 +113,56 @@ fun HomeHubScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(ObsidianVoid.copy(alpha = 0.92f), ObsidianVoid.copy(alpha = 0.35f))
+                                        listOf(ObsidianVoid.copy(alpha = 0.92f), ObsidianVoid.copy(alpha = 0.4f))
                                     )
                                 ),
                         )
                         Column(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
-                                .padding(18.dp),
+                                .padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            HoloBadge(
-                                label = if (!uiState.isLocalMode && uiState.isSupabaseConfigured) "SUPABASE LIVE" else "LOCAL OPS",
-                                color = if (!uiState.isLocalMode && uiState.isSupabaseConfigured) AidEmerald else LootAmber,
-                                icon = if (!uiState.isLocalMode && uiState.isSupabaseConfigured) Icons.Default.CloudDone else Icons.Default.Shield,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                HoloBadge(
+                                    label = if (!uiState.isLocalMode && uiState.isSupabaseConfigured) "Online Sync" else "Offline Play",
+                                    color = if (!uiState.isLocalMode && uiState.isSupabaseConfigured) AidEmerald else LootAmber,
+                                    icon = if (!uiState.isLocalMode && uiState.isSupabaseConfigured) Icons.Default.CloudDone else Icons.Default.Shield,
+                                )
+                                Surface(
+                                    onClick = onOpenArmory,
+                                    shape = RoundedCornerShape(50),
+                                    color = LootAmber.copy(alpha = 0.22f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, LootAmber),
+                                    modifier = Modifier.minimumInteractiveComponentSize().testTag("home_points_pill"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(Icons.Default.Storefront, contentDescription = null, tint = LootAmber, modifier = Modifier.size(14.dp))
+                                        Text("${profile.points} pts", style = MaterialTheme.typography.labelSmall, color = LootAmber)
+                                    }
+                                }
+                            }
                             Text(
-                                text = profile.callsign,
+                                text = "Hey, ${profile.callsign}!",
                                 style = MaterialTheme.typography.displayLarge,
                                 color = TextPrimary,
                             )
                             Text(
-                                text = "ID: ${profile.operatorCode} · ${uiState.friends.size} Whitelisted Friends",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = "Friend ID: ${profile.operatorCode} · ${uiState.friends.size} friends added",
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = HoloCyan,
                             )
                             Spacer(Modifier.height(4.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 HoloPrimaryButton(
-                                    text = "Host Match",
+                                    text = "Start a Game",
                                     icon = Icons.Default.Add,
                                     onClick = { onCreateRoom(GameMode.FFA) },
                                     modifier = Modifier.testTag("host_match_button"),
@@ -151,7 +178,7 @@ fun HomeHubScreen(
                     }
                 }
 
-                // Error feedback banner if any
+                // Helpful error banner
                 if (!matchError.isNullOrBlank()) {
                     HoloPanel(accent = TeamRed, onClick = onClearError) {
                         Text(
@@ -162,21 +189,21 @@ fun HomeHubScreen(
                     }
                 }
 
-                // Live Telemetry Strip
+                // Friendly Stats Strip
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    StatChip("WINS", "${profile.wins}", HoloCyan, Modifier.weight(1f))
-                    StatChip("ELIMS", "${profile.eliminations}", TeamRed, Modifier.weight(1f))
-                    StatChip("ACC", "${profile.accuracyPercent}%", LootAmber, Modifier.weight(1f))
-                    StatChip("REVIVES", "${profile.revives}", AidEmerald, Modifier.weight(1f))
+                    StatChip("Wins", "${profile.wins}", HoloCyan, Modifier.weight(1f))
+                    StatChip("Tags", "${profile.eliminations}", TeamRed, Modifier.weight(1f))
+                    StatChip("Accuracy", "${profile.accuracyPercent}%", LootAmber, Modifier.weight(1f))
+                    StatChip("Revives", "${profile.revives}", AidEmerald, Modifier.weight(1f))
                 }
 
-                // Game Mode Launchers
+                // Game Mode Cards
                 Text(
-                    text = "SELECT MATCH PROTOCOL",
-                    style = MaterialTheme.typography.titleLarge,
+                    text = "Pick a Game Mode",
+                    style = MaterialTheme.typography.headlineMedium,
                     color = TextPrimary,
                 )
 
@@ -200,15 +227,16 @@ fun HomeHubScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .background(mode.badgeColor.copy(alpha = 0.14f)),
+                                    .size(50.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(mode.badgeColor.copy(alpha = 0.16f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(modeIcon, contentDescription = null, tint = mode.badgeColor, modifier = Modifier.size(26.dp))
                             }
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = mode.label.uppercase(),
+                                    text = mode.label,
                                     style = MaterialTheme.typography.titleLarge,
                                     color = TextPrimary,
                                 )
@@ -218,12 +246,12 @@ fun HomeHubScreen(
                                     color = TextSecondary,
                                 )
                             }
-                            HoloBadge(label = "LAUNCH", color = mode.badgeColor)
+                            HoloBadge(label = "Play", color = mode.badgeColor)
                         }
                     }
                 }
 
-                // Loot & Scanner Feature Preview Strip
+                // Loot & Friend Scan Preview Strip
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -238,14 +266,14 @@ fun HomeHubScreen(
                                 painter = painterResource(R.drawable.img_loot_supply),
                                 contentDescription = stringResource(R.string.cd_loot_supply),
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxWidth().height(92.dp),
+                                modifier = Modifier.fillMaxWidth().height(98.dp),
                             )
-                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Default.MedicalServices, contentDescription = null, tint = AidEmerald, modifier = Modifier.size(14.dp))
-                                    Text("LOOT & REVIVE", style = MaterialTheme.typography.labelLarge, color = LootAmber)
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Icon(Icons.Default.MedicalServices, contentDescription = null, tint = AidEmerald, modifier = Modifier.size(15.dp))
+                                    Text("Loot & Revive", style = MaterialTheme.typography.titleMedium, color = LootAmber)
                                 }
-                                Text("5 weapons, power-ups & self-revive kits", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                Text("Grab dropped weapons, boosts, and aid-kits", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                             }
                         }
                     }
@@ -260,14 +288,14 @@ fun HomeHubScreen(
                                 painter = painterResource(R.drawable.img_player_scan),
                                 contentDescription = stringResource(R.string.cd_player_scan),
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxWidth().height(92.dp),
+                                modifier = Modifier.fillMaxWidth().height(98.dp),
                             )
-                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = HoloCyan, modifier = Modifier.size(14.dp))
-                                    Text("SAFE SCAN", style = MaterialTheme.typography.labelLarge, color = HoloCyan)
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = HoloCyan, modifier = Modifier.size(15.dp))
+                                    Text("Friends Only", style = MaterialTheme.typography.titleMedium, color = HoloCyan)
                                 }
-                                Text("ML Kit ignores non-whitelisted bystanders", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                Text("Scan friends so guests are ignored", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                             }
                         }
                     }
@@ -280,26 +308,28 @@ fun HomeHubScreen(
         AlertDialog(
             onDismissRequest = { showJoinDialog = false },
             containerColor = SlateCard,
-            title = { Text("JOIN PRIVATE ROOM", style = MaterialTheme.typography.titleLarge, color = TextPrimary) },
+            shape = RoundedCornerShape(22.dp),
+            title = { Text("Join a Friend's Room", style = MaterialTheme.typography.headlineMedium, color = TextPrimary) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Only accounts on the host's friend whitelist can join this match room.",
+                        text = "Enter the 6-character code your friend shared. Only added friends can join their room.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary,
                     )
                     OutlinedTextField(
                         value = joinCode,
                         onValueChange = { joinCode = it.uppercase().take(6) },
-                        label = { Text("6-Char Room Code") },
+                        label = { Text("Room Code") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().testTag("join_code_input"),
                     )
                 }
             },
             confirmButton = {
                 HoloPrimaryButton(
-                    text = "Join",
+                    text = "Join Room",
                     onClick = {
                         showJoinDialog = false
                         onJoinRoom(joinCode)
@@ -309,7 +339,7 @@ fun HomeHubScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showJoinDialog = false }) {
-                    Text("CANCEL", color = TextSecondary)
+                    Text("Cancel", color = TextSecondary)
                 }
             },
         )
@@ -320,7 +350,8 @@ fun HomeHubScreen(
 private fun StatChip(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
     HoloPanel(
         accent = color,
-        contentPadding = PaddingValues(vertical = 10.dp, horizontal = 8.dp),
+        cornerRadius = 16.dp,
+        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 6.dp),
         modifier = modifier,
     ) {
         Column(

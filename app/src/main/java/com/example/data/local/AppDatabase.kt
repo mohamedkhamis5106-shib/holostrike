@@ -29,6 +29,9 @@ data class LocalProfileEntity(
     val operatorCode: String,
     val emblemColorHex: String,
     val preferredWeapon: String,
+    val points: Int,
+    val ownedWeaponsJson: String,
+    val weaponLevelsJson: String,
     val matchesPlayed: Int,
     val wins: Int,
     val eliminations: Int,
@@ -85,7 +88,7 @@ interface HoloDao {
 
 @Database(
     entities = [LocalProfileEntity::class, LocalFriendEntity::class, LocalArenaEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -106,41 +109,69 @@ abstract class AppDatabase : RoomDatabase() {
     }
 }
 
-fun UserProfile.toEntity() = LocalProfileEntity(
-    id = id,
-    email = email,
-    displayName = displayName,
-    callsign = callsign,
-    operatorCode = operatorCode,
-    emblemColorHex = emblemColorHex,
-    preferredWeapon = preferredWeapon.name,
-    matchesPlayed = matchesPlayed,
-    wins = wins,
-    eliminations = eliminations,
-    targetsHit = targetsHit,
-    revives = revives,
-    shotsFired = shotsFired,
-    shotsHit = shotsHit,
-    strangerShotsBlocked = strangerShotsBlocked,
-)
+fun UserProfile.toEntity(): LocalProfileEntity {
+    val ownedArr = JSONArray().apply { ownedWeapons.distinct().forEach { put(it.name) } }
+    val levelsObj = JSONObject().apply { weaponLevels.forEach { (w, lvl) -> put(w.name, lvl) } }
+    return LocalProfileEntity(
+        id = id,
+        email = email,
+        displayName = displayName,
+        callsign = callsign,
+        operatorCode = operatorCode,
+        emblemColorHex = emblemColorHex,
+        preferredWeapon = preferredWeapon.name,
+        points = points,
+        ownedWeaponsJson = ownedArr.toString(),
+        weaponLevelsJson = levelsObj.toString(),
+        matchesPlayed = matchesPlayed,
+        wins = wins,
+        eliminations = eliminations,
+        targetsHit = targetsHit,
+        revives = revives,
+        shotsFired = shotsFired,
+        shotsHit = shotsHit,
+        strangerShotsBlocked = strangerShotsBlocked,
+    )
+}
 
-fun LocalProfileEntity.toDomain() = UserProfile(
-    id = id,
-    email = email,
-    displayName = displayName,
-    callsign = callsign,
-    operatorCode = operatorCode,
-    emblemColorHex = emblemColorHex,
-    preferredWeapon = runCatching { WeaponSpec.valueOf(preferredWeapon) }.getOrDefault(WeaponSpec.PULSE_PISTOL),
-    matchesPlayed = matchesPlayed,
-    wins = wins,
-    eliminations = eliminations,
-    targetsHit = targetsHit,
-    revives = revives,
-    shotsFired = shotsFired,
-    shotsHit = shotsHit,
-    strangerShotsBlocked = strangerShotsBlocked,
-)
+fun LocalProfileEntity.toDomain(): UserProfile {
+    val owned = runCatching {
+        val a = JSONArray(ownedWeaponsJson)
+        (0 until a.length()).mapNotNull { i ->
+            runCatching { WeaponSpec.valueOf(a.getString(i)) }.getOrNull()
+        }
+    }.getOrDefault(listOf(WeaponSpec.PULSE_PISTOL)).ifEmpty { listOf(WeaponSpec.PULSE_PISTOL) }
+    val levels = runCatching {
+        val o = JSONObject(weaponLevelsJson)
+        val map = mutableMapOf<WeaponSpec, Int>()
+        o.keys().forEach { k ->
+            runCatching { WeaponSpec.valueOf(k) }.getOrNull()?.let { w ->
+                map[w] = o.optInt(k, 1).coerceIn(1, w.maxLevel)
+            }
+        }
+        map
+    }.getOrDefault(mapOf(WeaponSpec.PULSE_PISTOL to 1))
+    return UserProfile(
+        id = id,
+        email = email,
+        displayName = displayName,
+        callsign = callsign,
+        operatorCode = operatorCode,
+        emblemColorHex = emblemColorHex,
+        preferredWeapon = runCatching { WeaponSpec.valueOf(preferredWeapon) }.getOrDefault(WeaponSpec.PULSE_PISTOL),
+        points = points,
+        ownedWeapons = owned,
+        weaponLevels = levels,
+        matchesPlayed = matchesPlayed,
+        wins = wins,
+        eliminations = eliminations,
+        targetsHit = targetsHit,
+        revives = revives,
+        shotsFired = shotsFired,
+        shotsHit = shotsHit,
+        strangerShotsBlocked = strangerShotsBlocked,
+    )
+}
 
 fun FriendEntry.toEntity(ownerId: String) = LocalFriendEntity(
     userId = userId,

@@ -40,6 +40,11 @@ data class SupabaseSession(
     val email: String,
 )
 
+sealed interface SignUpOutcome {
+    data class SignedIn(val session: SupabaseSession) : SignUpOutcome
+    data class NeedsEmailConfirmation(val email: String) : SignUpOutcome
+}
+
 /**
  * Lightweight, zero-reflection OkHttp client for Supabase GoTrue Auth & PostgREST APIs.
  * Avoids heavy SDK version conflicts while enforcing real Bearer auth and RLS.
@@ -69,42 +74,104 @@ class SupabaseApi {
         return this
     }
 
+    private fun friendlyHttpError(code: Int, rawBody: String): String {
+        val extracted = runCatching {
+            val obj = JSONObject(rawBody)
+            obj.optString("msg").ifBlank {
+                obj.optString("message").ifBlank {
+                    obj.optString("error_description").ifBlank {
+                        obj.optString("error")
+                    }
+                }
+            }
+        }.getOrDefault(rawBody)
+        val lower = extracted.lowercase()
+        return when {
+            lower.contains("already registered") || lower.contains("already exists") ->
+                "An account with that email already exists. Try signing in instead!"
+            lower.contains("invalid login credentials") || lower.contains("invalid_grant") ->
+                "Email or password doesn't match. Please double-check and try again."
+            lower.contains("email not confirmed") ->
+                "Please confirm your email address first (check your inbox for the Supabase link)."
+            lower.contains("rate limit") || code == 429 ->
+                "Too many attempts right now. Please wait a minute and try again."
+            lower.contains("password") && lower.contains("short") ->
+                "Please choose a password with at least 6 characters."
+            lower.contains("invalid") && lower.contains("email") ->
+                "That doesn't look like a valid email address."
+            lower.contains("invalid api key") || lower.contains("apikey") || code == 401 ->
+                "Couldn't connect to Supabase — please check your SUPABASE_ANON_KEY secret."
+            lower.contains("relation") && lower.contains("does not exist") ->
+                "Account ready! Note: run supabase/schema.sql in Supabase SQL Editor to finish setting up game tables."
+            extracted.isNotBlank() -> extracted
+            else -> "Could not reach Supabase (error $code). Check your internet connection."
+        }
+    }
+
     private suspend fun executeJson(request: Request): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             client.newCall(request).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    val msg = runCatching {
-                        val obj = JSONObject(body)
-                        obj.optString("msg").ifBlank {
-                            obj.optString("message").ifBlank {
-                                obj.optString("error_description").ifBlank { body }
-                            }
-                        }
-                    }.getOrDefault(body.ifBlank { "HTTP ${resp.code}" })
-                    throw IllegalStateException(msg)
+                    throw IllegalStateException(friendlyHttpError(resp.code, body))
                 }
                 body
             }
+        }.recoverCatching { e ->
+            val msg = e.message.orEmpty()
+            if (msg.contains("Unable to resolve host", ignoreCase = true) ||
+                msg.contains("Failed to connect", ignoreCase = true)
+            ) {
+                throw IllegalStateException("Couldn't reach your Supabase project. Double-check SUPABASE_URL and your internet connection.")
+            }
+            throw e
         }
     }
 
-    suspend fun signUp(email: String, password: String): Result<SupabaseSession> {
+    suspend fun signUp(email: String, password: String, callsign: String): Result<SignUpOutcome> {
+        val cleanEmail = email.trim()
         val payload = JSONObject()
-            .put("email", email.trim())
+            .put("email", cleanEmail)
             .put("password", password)
+            .put("data", JSONObject().put("callsign", callsign.trim().uppercase().take(12)))
             .toString()
         val req = Request.Builder()
             .url("${baseUrl()}/auth/v1/signup")
             .supabaseHeaders()
             .post(payload.toRequestBody(jsonMedia))
             .build()
-        return executeJson(req).mapCatching { raw -> parseSession(raw, email.trim()) }
+        return executeJson(req).mapCatching { raw ->
+            val obj = JSONObject(raw)
+            // Detect duplicate email obfuscation response from Supabase (empty identities array)
+            val userObj = obj.optJSONObject("user") ?: obj
+            val identities = userObj.optJSONArray("identities")
+            if (identities != null && identities.length() == 0 && obj.optString("access_token").isBlank()) {
+                throw IllegalStateException("An account with that email already exists. Try signing in instead!")
+            }
+            val token = obj.optString("access_token")
+            val refresh = obj.optString("refresh_token")
+            val uid = userObj.optString("id")
+            if (token.isNotBlank() && uid.isNotBlank()) {
+                SignUpOutcome.SignedIn(
+                    SupabaseSession(
+                        accessToken = token,
+                        refreshToken = refresh,
+                        userId = uid,
+                        email = userObj.optString("email", cleanEmail),
+                    )
+                )
+            } else if (uid.isNotBlank()) {
+                SignUpOutcome.NeedsEmailConfirmation(userObj.optString("email", cleanEmail))
+            } else {
+                throw IllegalStateException("Supabase didn't finish creating the account. Please try again.")
+            }
+        }
     }
 
     suspend fun signIn(email: String, password: String): Result<SupabaseSession> {
+        val cleanEmail = email.trim()
         val payload = JSONObject()
-            .put("email", email.trim())
+            .put("email", cleanEmail)
             .put("password", password)
             .toString()
         val req = Request.Builder()
@@ -112,7 +179,7 @@ class SupabaseApi {
             .supabaseHeaders()
             .post(payload.toRequestBody(jsonMedia))
             .build()
-        return executeJson(req).mapCatching { raw -> parseSession(raw, email.trim()) }
+        return executeJson(req).mapCatching { raw -> parseSession(raw, cleanEmail) }
     }
 
     private fun parseSession(raw: String, fallbackEmail: String): SupabaseSession {
@@ -120,10 +187,10 @@ class SupabaseApi {
         val token = obj.optString("access_token")
         val refresh = obj.optString("refresh_token")
         val user = obj.optJSONObject("user")
-            ?: throw IllegalStateException("Supabase returned no user object. Check if email confirmation is enabled.")
+            ?: throw IllegalStateException("Couldn't read your account session. Please try signing in again.")
         val uid = user.optString("id")
         if (uid.isBlank() || token.isBlank()) {
-            throw IllegalStateException("Account created — please verify your email or disable email confirmation in Supabase Auth.")
+            throw IllegalStateException("Please confirm your email address before signing in.")
         }
         return SupabaseSession(
             accessToken = token,
@@ -146,6 +213,8 @@ class SupabaseApi {
     }
 
     suspend fun upsertProfile(token: String, profile: UserProfile): Result<UserProfile> {
+        val ownedArr = JSONArray().apply { profile.ownedWeapons.distinct().forEach { put(it.name) } }
+        val levelsObj = JSONObject().apply { profile.weaponLevels.forEach { (w, lvl) -> put(w.name, lvl) } }
         val body = JSONObject()
             .put("id", profile.id)
             .put("email", profile.email)
@@ -154,6 +223,9 @@ class SupabaseApi {
             .put("operator_code", profile.operatorCode)
             .put("emblem_color_hex", profile.emblemColorHex)
             .put("preferred_weapon", profile.preferredWeapon.name)
+            .put("points", profile.points)
+            .put("owned_weapons", ownedArr)
+            .put("weapon_levels", levelsObj)
             .put("matches_played", profile.matchesPlayed)
             .put("wins", profile.wins)
             .put("eliminations", profile.eliminations)
@@ -525,24 +597,54 @@ class SupabaseApi {
         }
     }
 
-    private fun parseProfile(o: JSONObject): UserProfile = UserProfile(
-        id = o.getString("id"),
-        email = o.optString("email").takeIf { it.isNotBlank() },
-        displayName = o.optString("display_name", "Operator"),
-        callsign = o.optString("callsign", "GHOST"),
-        operatorCode = o.optString("operator_code", "HS-0000"),
-        emblemColorHex = o.optString("emblem_color_hex", "#00E5FF"),
-        preferredWeapon = runCatching { WeaponSpec.valueOf(o.optString("preferred_weapon")) }
-            .getOrDefault(WeaponSpec.PULSE_PISTOL),
-        matchesPlayed = o.optInt("matches_played"),
-        wins = o.optInt("wins"),
-        eliminations = o.optInt("eliminations"),
-        targetsHit = o.optInt("targets_hit"),
-        revives = o.optInt("revives"),
-        shotsFired = o.optInt("shots_fired"),
-        shotsHit = o.optInt("shots_hit"),
-        strangerShotsBlocked = o.optInt("stranger_shots_blocked"),
-    )
+    private fun parseProfile(o: JSONObject): UserProfile {
+        val owned = o.optJSONArray("owned_weapons")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                runCatching { WeaponSpec.valueOf(arr.getString(i)) }.getOrNull()
+            }
+        }?.ifEmpty { null } ?: listOf(WeaponSpec.PULSE_PISTOL)
+        val levels = o.optJSONObject("weapon_levels")?.let { lo ->
+            val map = mutableMapOf<WeaponSpec, Int>()
+            lo.keys().forEach { k ->
+                runCatching { WeaponSpec.valueOf(k) }.getOrNull()?.let { w ->
+                    map[w] = lo.optInt(k, 1).coerceIn(1, w.maxLevel)
+                }
+            }
+            map
+        }?.ifEmpty { null } ?: mapOf(WeaponSpec.PULSE_PISTOL to 1)
+        return UserProfile(
+            id = o.getString("id"),
+            email = o.optString("email").takeIf { it.isNotBlank() },
+            displayName = o.optString("display_name", "Player"),
+            callsign = o.optString("callsign", "GHOST"),
+            operatorCode = o.optString("operator_code", "HS-0000"),
+            emblemColorHex = o.optString("emblem_color_hex", "#22D3EE"),
+            preferredWeapon = runCatching { WeaponSpec.valueOf(o.optString("preferred_weapon")) }
+                .getOrDefault(WeaponSpec.PULSE_PISTOL),
+            points = o.optInt("points", 250),
+            ownedWeapons = owned,
+            weaponLevels = levels,
+            matchesPlayed = o.optInt("matches_played"),
+            wins = o.optInt("wins"),
+            eliminations = o.optInt("eliminations"),
+            targetsHit = o.optInt("targets_hit"),
+            revives = o.optInt("revives"),
+            shotsFired = o.optInt("shots_fired"),
+            shotsHit = o.optInt("shots_hit"),
+            strangerShotsBlocked = o.optInt("stranger_shots_blocked"),
+        )
+    }
+
+    companion object {
+        fun isSchemaMissingError(error: Throwable?): Boolean {
+            val msg = error?.message?.lowercase().orEmpty()
+            return msg.contains("schema cache") ||
+                msg.contains("could not find the table") ||
+                msg.contains("does not exist") ||
+                msg.contains("pgrst205") ||
+                msg.contains("run supabase/schema.sql")
+        }
+    }
 
     private fun parseRoom(o: JSONObject): RoomLobby {
         fun jsonArrayToList(key: String): List<String> {

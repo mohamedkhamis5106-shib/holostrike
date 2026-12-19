@@ -337,10 +337,16 @@ fun ArMatchScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HoloBadge(
-                        label = "${matchState.activeTargets.size} TARGETS · ${matchState.activeLoot.size} LOOT",
-                        color = LootAmber,
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HoloBadge(
+                            label = "${matchState.activeTargets.size} TARGETS · ${matchState.activeLoot.size} LOOT",
+                            color = LootAmber,
+                        )
+                        HoloBadge(
+                            label = "+${matchState.pointsEarned} PTS",
+                            color = AidEmerald,
+                        )
+                    }
                     matchState.activePowerUp?.let { p ->
                         HoloBadge(p.shortLabel, p.color)
                     }
@@ -410,7 +416,7 @@ fun ArMatchScreen(
                             modifier = Modifier.minimumInteractiveComponentSize(),
                         ) {
                             Text(
-                                text = w.label.uppercase(),
+                                text = "${w.label.uppercase()} · LV${matchState.levelOf(w)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (active) w.color else TextSecondary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -458,8 +464,9 @@ fun ArMatchScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                val curMaxMag = matchState.currentWeapon.magSizeAtLevel(matchState.levelOf(matchState.currentWeapon))
                                 Text(
-                                    text = if (matchState.isReloading) "RELOADING..." else "${matchState.ammoInMag} / ${matchState.currentWeapon.magSize}",
+                                    text = if (matchState.isReloading) "RELOADING..." else "${matchState.ammoInMag} / $curMaxMag",
                                     style = MaterialTheme.typography.headlineMedium,
                                     color = if (matchState.ammoInMag <= 2) LootAmber else TextPrimary,
                                 )
@@ -539,8 +546,8 @@ fun ArMatchScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.padding(12.dp),
                         ) {
-                            Text("OPERATOR DOWNED", style = MaterialTheme.typography.headlineLarge, color = TeamRed)
-                            Text("Bleed-out in ${matchState.reviveCountdownSec}s", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+                            Text("You're Down!", style = MaterialTheme.typography.headlineLarge, color = TeamRed)
+                            Text("Respawn in ${matchState.reviveCountdownSec}s", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
                             if (matchState.reviveProgress > 0f) {
                                 CircularProgressIndicator(
                                     progress = { matchState.reviveProgress },
@@ -551,14 +558,14 @@ fun ArMatchScreen(
                             }
                             if (me.aidKits > 0) {
                                 HoloPrimaryButton(
-                                    text = "Self-Revive (${me.aidKits} Kit)",
+                                    text = "Self-Revive (${me.aidKits} Aid-Kit)",
                                     icon = Icons.Default.MedicalServices,
                                     accent = AidEmerald,
                                     onClick = { onUseAidKit(feedback) },
                                     modifier = Modifier.testTag("self_revive_button"),
                                 )
                             } else {
-                                Text("No Aid-Kits available · Waiting to respawn", style = MaterialTheme.typography.bodyMedium, color = LootAmber)
+                                Text("No aid-kits left · Respawning soon", style = MaterialTheme.typography.bodyMedium, color = LootAmber)
                             }
                         }
                     }

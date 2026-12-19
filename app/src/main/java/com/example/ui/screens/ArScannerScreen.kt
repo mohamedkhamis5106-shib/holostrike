@@ -176,8 +176,8 @@ fun ArScannerScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back), tint = TextPrimary)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("ROSTER BIOMETRIC SCAN", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                Text("ML Kit Face + Pose · Binds friend outfit & ratios", style = MaterialTheme.typography.labelSmall, color = HoloCyan)
+                Text("Scan Friends", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                Text("Point at a friend so the game recognizes them", style = MaterialTheme.typography.labelSmall, color = HoloCyan)
             }
             IconButton(onClick = { useFrontCamera = !useFrontCamera }, modifier = Modifier.testTag("flip_camera_button")) {
                 Icon(Icons.Default.Cameraswitch, contentDescription = "Switch camera", tint = HoloCyan)

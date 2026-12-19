@@ -54,9 +54,14 @@ class GameRepository(context: Context) {
         return (1..6).map { chars[Random.nextInt(chars.length)] }.joinToString("")
     }
 
+    sealed interface CloudSignUpResult {
+        data class SignedIn(val profile: UserProfile, val warning: String? = null) : CloudSignUpResult
+        data class ConfirmationRequired(val email: String) : CloudSignUpResult
+    }
+
     suspend fun signInCloud(email: String, password: String): Result<UserProfile> {
         if (!isSupabaseConfigured) {
-            return Result.failure(IllegalStateException("Supabase secrets are not configured yet. Use Local Operator Mode or set SUPABASE_URL & SUPABASE_ANON_KEY in Secrets."))
+            return Result.failure(IllegalStateException("Cloud sync isn't set up yet. You can play right away with Local Play, or add SUPABASE_URL & SUPABASE_ANON_KEY in AI Studio Secrets."))
         }
         val sessionRes = supabase.signIn(email, password)
         val session = sessionRes.getOrElse { return Result.failure(it) }
@@ -65,31 +70,41 @@ class GameRepository(context: Context) {
         val profile = existing ?: UserProfile(
             id = session.userId,
             email = session.email,
-            displayName = email.substringBefore("@").ifBlank { "Operator" },
+            displayName = email.substringBefore("@").ifBlank { "Player" },
             callsign = email.substringBefore("@").take(10).uppercase().ifBlank { "STRIKER" },
             operatorCode = generateOperatorCode(),
-        ).also { supabase.upsertProfile(session.accessToken, it) }
+        ).also { runCatching { supabase.upsertProfile(session.accessToken, it) } }
         dao.saveProfile(profile.toEntity())
         return Result.success(profile)
     }
 
-    suspend fun signUpCloud(email: String, password: String, callsign: String): Result<UserProfile> {
+    suspend fun signUpCloud(email: String, password: String, callsign: String): Result<CloudSignUpResult> {
         if (!isSupabaseConfigured) {
-            return Result.failure(IllegalStateException("Supabase secrets are not configured yet. Use Local Operator Mode or set SUPABASE_URL & SUPABASE_ANON_KEY in Secrets."))
+            return Result.failure(IllegalStateException("Cloud sync isn't set up yet. Tap 'Play Right Away' below to jump in locally, or add SUPABASE_URL & SUPABASE_ANON_KEY in AI Studio Secrets."))
         }
-        val sessionRes = supabase.signUp(email, password)
-        val session = sessionRes.getOrElse { return Result.failure(it) }
-        sessionStore.saveCloudSession(session.userId, session.accessToken, session.refreshToken, session.email)
-        val profile = UserProfile(
-            id = session.userId,
-            email = session.email,
-            displayName = callsign.trim().ifBlank { "Operator" },
-            callsign = callsign.trim().uppercase().take(12).ifBlank { "VANGUARD" },
-            operatorCode = generateOperatorCode(),
-        )
-        supabase.upsertProfile(session.accessToken, profile)
-        dao.saveProfile(profile.toEntity())
-        return Result.success(profile)
+        val cleanCallsign = callsign.trim().uppercase().take(12).ifBlank { "PLAYER" }
+        val outcome = supabase.signUp(email, password, cleanCallsign).getOrElse { return Result.failure(it) }
+        return when (outcome) {
+            is com.example.data.remote.SignUpOutcome.NeedsEmailConfirmation ->
+                Result.success(CloudSignUpResult.ConfirmationRequired(outcome.email))
+            is com.example.data.remote.SignUpOutcome.SignedIn -> {
+                val session = outcome.session
+                sessionStore.saveCloudSession(session.userId, session.accessToken, session.refreshToken, session.email)
+                val profile = UserProfile(
+                    id = session.userId,
+                    email = session.email,
+                    displayName = callsign.trim().ifBlank { cleanCallsign },
+                    callsign = cleanCallsign,
+                    operatorCode = generateOperatorCode(),
+                )
+                val upsertRes = supabase.upsertProfile(session.accessToken, profile)
+                dao.saveProfile(profile.toEntity())
+                val warning = upsertRes.exceptionOrNull()?.let {
+                    "Account created! Run supabase/schema.sql in Supabase to enable online room sync."
+                }
+                Result.success(CloudSignUpResult.SignedIn(profile, warning))
+            }
+        }
     }
 
     suspend fun enterLocalMode(callsign: String): UserProfile {
@@ -235,11 +250,13 @@ class GameRepository(context: Context) {
 
     // ---- Multiplayer Room Sync ----
 
+    private var cloudTablesAvailable: Boolean = true
+
     suspend fun createRoom(
         host: UserProfile,
         mode: GameMode,
         whitelistedFriends: List<FriendEntry>,
-    ): Result<RoomSnapshot> {
+    ): Result<Pair<RoomSnapshot, String?>> {
         val roomId = UUID.randomUUID().toString()
         val allowed = (listOf(host.id) + whitelistedFriends.map { it.userId }).distinct()
         val room = RoomLobby(
@@ -261,25 +278,47 @@ class GameRepository(context: Context) {
             equippedWeapon = host.preferredWeapon,
         )
         val s = currentSession()
-        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured) {
-            val created = supabase.createRoom(s.accessToken, room).getOrElse {
-                return Result.failure(it)
+        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured && cloudTablesAvailable) {
+            val createdRes = supabase.createRoom(s.accessToken, room)
+            if (createdRes.isSuccess) {
+                val created = createdRes.getOrThrow()
+                runCatching { supabase.upsertRoomPlayer(s.accessToken, hostPlayer) }
+                return Result.success(RoomSnapshot(created, listOf(hostPlayer), emptyList(), emptyList(), emptyList()) to null)
             }
-            supabase.upsertRoomPlayer(s.accessToken, hostPlayer)
-            return Result.success(RoomSnapshot(created, listOf(hostPlayer), emptyList(), emptyList(), emptyList()))
+            val err = createdRes.exceptionOrNull()
+            if (SupabaseApi.isSchemaMissingError(err)) {
+                // Supabase Auth works, but SQL tables haven't been created yet.
+                // Start the game locally instead of blocking the player!
+                cloudTablesAvailable = false
+                return Result.success(
+                    RoomSnapshot(room, listOf(hostPlayer), emptyList(), emptyList(), emptyList()) to
+                        "Playing locally — run supabase/schema.sql in Supabase SQL Editor to turn on online multiplayer."
+                )
+            }
+            return Result.failure(err ?: IllegalStateException("Couldn't create room right now."))
         }
-        return Result.success(RoomSnapshot(room, listOf(hostPlayer), emptyList(), emptyList(), emptyList()))
+        val notice = if (!s.isLocalMode && !cloudTablesAvailable) {
+            "Playing locally — run supabase/schema.sql in Supabase SQL Editor to turn on online multiplayer."
+        } else null
+        return Result.success(RoomSnapshot(room, listOf(hostPlayer), emptyList(), emptyList(), emptyList()) to notice)
     }
 
     suspend fun joinRoomByCode(user: UserProfile, code: String): Result<RoomSnapshot> {
         val s = currentSession()
         if (s.isLocalMode || s.accessToken.isNullOrBlank() || !isSupabaseConfigured) {
             return Result.failure(
-                IllegalStateException("Joining a friend's room by code requires Supabase cloud sync. Configure SUPABASE_URL and SUPABASE_ANON_KEY in Secrets, or host a room in Local Mode.")
+                IllegalStateException("Joining a friend's room by code requires Supabase online sync. Tap 'Start a Game' to play locally right now!")
             )
         }
-        val room = supabase.joinRoomByCode(s.accessToken, code).getOrElse {
-            return Result.failure(it)
+        val roomRes = supabase.joinRoomByCode(s.accessToken, code)
+        val room = roomRes.getOrElse { err ->
+            if (SupabaseApi.isSchemaMissingError(err)) {
+                cloudTablesAvailable = false
+                return Result.failure(
+                    IllegalStateException("Online rooms aren't set up yet. Run supabase/schema.sql in your Supabase SQL Editor, or tap 'Start a Game' to play locally!")
+                )
+            }
+            return Result.failure(err)
         }
         val mePlayer = RoomPlayer(
             roomId = room.id,
@@ -289,55 +328,55 @@ class GameRepository(context: Context) {
             team = if (room.mode == GameMode.TEAM_BATTLE) Team.RED else Team.NONE,
             equippedWeapon = user.preferredWeapon,
         )
-        supabase.upsertRoomPlayer(s.accessToken, mePlayer)
+        runCatching { supabase.upsertRoomPlayer(s.accessToken, mePlayer) }
         return supabase.fetchRoomSnapshot(s.accessToken, room.id)
     }
 
     suspend fun syncRoomState(room: RoomLobby) {
         val s = currentSession()
-        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured) {
-            supabase.updateRoom(s.accessToken, room)
+        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured && cloudTablesAvailable) {
+            runCatching { supabase.updateRoom(s.accessToken, room) }
         }
     }
 
     suspend fun syncPlayer(player: RoomPlayer) {
         val s = currentSession()
-        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured) {
-            supabase.upsertRoomPlayer(s.accessToken, player)
+        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured && cloudTablesAvailable) {
+            runCatching { supabase.upsertRoomPlayer(s.accessToken, player) }
         }
     }
 
     suspend fun syncTarget(target: VirtualTarget) {
         val s = currentSession()
-        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured) {
-            supabase.upsertTarget(s.accessToken, target)
+        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured && cloudTablesAvailable) {
+            runCatching { supabase.upsertTarget(s.accessToken, target) }
         }
     }
 
     suspend fun deleteTargetRemote(targetId: String) {
         val s = currentSession()
-        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured) {
-            supabase.deleteTarget(s.accessToken, targetId)
+        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured && cloudTablesAvailable) {
+            runCatching { supabase.deleteTarget(s.accessToken, targetId) }
         }
     }
 
     suspend fun syncLootDrop(drop: LootDrop) {
         val s = currentSession()
-        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured) {
-            supabase.upsertLootDrop(s.accessToken, drop)
+        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured && cloudTablesAvailable) {
+            runCatching { supabase.upsertLootDrop(s.accessToken, drop) }
         }
     }
 
     suspend fun postEvent(event: MatchEvent) {
         val s = currentSession()
-        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured) {
-            supabase.postMatchEvent(s.accessToken, event)
+        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured && cloudTablesAvailable) {
+            runCatching { supabase.postMatchEvent(s.accessToken, event) }
         }
     }
 
     suspend fun pollRoom(roomId: String): Result<RoomSnapshot>? {
         val s = currentSession()
-        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured) {
+        if (!s.isLocalMode && !s.accessToken.isNullOrBlank() && isSupabaseConfigured && cloudTablesAvailable) {
             return supabase.fetchRoomSnapshot(s.accessToken, roomId)
         }
         return null

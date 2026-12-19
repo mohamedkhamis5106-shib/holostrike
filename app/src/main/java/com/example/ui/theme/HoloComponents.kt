@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,14 +32,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Full-screen atmospheric obsidian backdrop with subtle tactical optical grid lines.
+ * Soft atmospheric midnight backdrop with gentle glowing accent aura.
  */
 @Composable
 fun HoloBackdrop(
@@ -51,62 +50,60 @@ fun HoloBackdrop(
         modifier = modifier
             .fillMaxSize()
             .background(
-                Brush.radialGradient(
-                    colors = listOf(accent.copy(alpha = 0.08f), ObsidianVoid),
-                    radius = 1200f,
+                Brush.verticalGradient(
+                    colors = listOf(ObsidianSurface, ObsidianVoid, ObsidianVoid),
                 )
             )
             .drawBehind {
-                val step = 44.dp.toPx()
-                val lineColor = accent.copy(alpha = 0.045f)
-                var x = 0f
-                while (x <= size.width) {
-                    drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-                    x += step
-                }
-                var y = 0f
-                while (y <= size.height) {
-                    drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-                    y += step
-                }
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(accent.copy(alpha = 0.14f), Color.Transparent),
+                        center = Offset(size.width * 0.85f, size.height * 0.08f),
+                        radius = size.width * 0.9f,
+                    ),
+                    center = Offset(size.width * 0.85f, size.height * 0.08f),
+                    radius = size.width * 0.9f,
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(TeamBlue.copy(alpha = 0.09f), Color.Transparent),
+                        center = Offset(size.width * 0.1f, size.height * 0.85f),
+                        radius = size.width * 0.8f,
+                    ),
+                    center = Offset(size.width * 0.1f, size.height * 0.85f),
+                    radius = size.width * 0.8f,
+                )
             },
         content = content,
     )
 }
 
 /**
- * Translucent chamfered hologram card with precision corner bracket ticks.
+ * Friendly frosted rounded hologram card with a soft gradient border.
  */
 @Composable
 fun HoloPanel(
     modifier: Modifier = Modifier,
     accent: Color = HoloCyan,
     backgroundColor: Color = SlateGlass,
-    cornerCut: Dp = 10.dp,
+    cornerRadius: Dp = 20.dp,
     onClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val shape = CutCornerShape(topStart = cornerCut, bottomEnd = cornerCut)
+    val shape = RoundedCornerShape(cornerRadius)
     val baseModifier = modifier
         .clip(shape)
         .background(backgroundColor)
-        .border(BorderStroke(1.dp, accent.copy(alpha = 0.35f)), shape)
-        .drawBehind {
-            val tick = 14.dp.toPx()
-            val stroke = 2.dp.toPx()
-            val path = Path().apply {
-                // Top-right corner tick
-                moveTo(size.width - tick, 0f)
-                lineTo(size.width, 0f)
-                lineTo(size.width, tick)
-                // Bottom-left corner tick
-                moveTo(0f, size.height - tick)
-                lineTo(0f, size.height)
-                lineTo(tick, size.height)
-            }
-            drawPath(path, accent.copy(alpha = 0.85f), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
-        }
+        .border(
+            BorderStroke(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(accent.copy(alpha = 0.45f), SlateOutline.copy(alpha = 0.5f)),
+                ),
+            ),
+            shape = shape,
+        )
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
         .padding(contentPadding)
 
@@ -127,15 +124,15 @@ fun HoloPrimaryButton(
     Button(
         onClick = onClick,
         enabled = enabled && !isLoading,
-        shape = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = accent,
             contentColor = contentColor,
             disabledContainerColor = SlateOutline,
             disabledContentColor = TextSecondary,
         ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-        modifier = modifier.defaultMinSize(minHeight = 48.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+        modifier = modifier.defaultMinSize(minHeight = 52.dp),
     ) {
         if (isLoading) {
             CircularProgressIndicator(
@@ -145,11 +142,11 @@ fun HoloPrimaryButton(
             )
             Spacer(Modifier.width(10.dp))
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
             Spacer(Modifier.width(8.dp))
         }
         Text(
-            text = text.uppercase(),
+            text = text,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -169,21 +166,21 @@ fun HoloSecondaryButton(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        shape = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp),
-        border = BorderStroke(1.dp, if (enabled) accent.copy(alpha = 0.7f) else SlateMuted),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.2.dp, if (enabled) accent.copy(alpha = 0.65f) else SlateMuted),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = accent.copy(alpha = 0.08f),
+            containerColor = accent.copy(alpha = 0.1f),
             contentColor = accent,
         ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        modifier = modifier.defaultMinSize(minHeight = 48.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+        modifier = modifier.defaultMinSize(minHeight = 50.dp),
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
         Text(
-            text = text.uppercase(),
+            text = text,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -200,20 +197,20 @@ fun HoloBadge(
 ) {
     Surface(
         modifier = modifier,
-        color = color.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.55f)),
-        shape = CutCornerShape(topStart = 6.dp, bottomEnd = 6.dp),
+        color = color.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
+        shape = RoundedCornerShape(50),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
+                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
             }
             Text(
-                text = label.uppercase(),
+                text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = color,
                 maxLines = 1,

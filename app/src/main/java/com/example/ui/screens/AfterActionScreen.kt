@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,6 +44,7 @@ fun AfterActionScreen(
     matchState: MatchHudState,
     onRecordStatsOnce: () -> Unit,
     onRematch: () -> Unit,
+    onOpenArmory: () -> Unit,
     onReturnHome: () -> Unit,
 ) {
     BackHandler(onBack = onReturnHome)
@@ -77,14 +79,46 @@ fun AfterActionScreen(
                 ) {
                     Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = bannerColor)
                     Text(
-                        text = if (matchState.didWin) "VICTORY" else "MATCH COMPLETE",
+                        text = if (matchState.didWin) "You Won!" else "Great Match!",
                         style = MaterialTheme.typography.displayLarge,
                         color = bannerColor,
                     )
                     Text(
-                        text = "${matchState.room?.mode?.label ?: "Match"} · Final Report",
+                        text = "${matchState.room?.mode?.label ?: "Match"} · Summary",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary,
+                    )
+                }
+            }
+
+            // Points Earned Reward Card
+            HoloPanel(
+                accent = LootAmber,
+                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "+${matchState.pointsEarned} Points Earned!",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = LootAmber,
+                        )
+                        Text(
+                            text = "Upgrade your weapon or unlock a new blaster",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                    }
+                    HoloSecondaryButton(
+                        text = "Armory",
+                        icon = Icons.Default.Storefront,
+                        accent = LootAmber,
+                        onClick = onOpenArmory,
+                        modifier = Modifier.testTag("after_action_armory_button"),
                     )
                 }
             }
@@ -95,10 +129,10 @@ fun AfterActionScreen(
                 modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    SummaryMetric("SCORE", "${me?.score ?: 0}", HoloCyan)
-                    SummaryMetric("TARGETS", "${me?.targetHits ?: 0}", LootAmber)
-                    SummaryMetric("ACC", "$acc%", AidEmerald)
-                    SummaryMetric("BLOCKED", "${matchState.strangersBlocked}", TeamRed)
+                    SummaryMetric("Score", "${me?.score ?: 0}", HoloCyan)
+                    SummaryMetric("Targets", "${me?.targetHits ?: 0}", LootAmber)
+                    SummaryMetric("Accuracy", "$acc%", AidEmerald)
+                    SummaryMetric("Ignored", "${matchState.strangersBlocked}", TeamRed)
                 }
             }
 
@@ -139,7 +173,7 @@ fun AfterActionScreen(
                     modifier = Modifier.weight(1f).testTag("rematch_button"),
                 )
                 HoloSecondaryButton(
-                    text = "Command Hub",
+                    text = "Home",
                     icon = Icons.Default.Home,
                     onClick = onReturnHome,
                     modifier = Modifier.weight(1f).testTag("return_home_button"),
