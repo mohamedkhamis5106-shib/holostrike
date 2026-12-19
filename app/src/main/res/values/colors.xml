@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian_bg">#FF060B14</color>
+    <color name="holo_cyan">#FF00E5FF</color>
+    <color name="holo_red">#FFFF3B5C</color>
+    <color name="holo_blue">#FF2F80FF</color>
+    <color name="loot_amber">#FFFFB020</color>
+    <color name="aid_emerald">#FF00E676</color>
+</resources>

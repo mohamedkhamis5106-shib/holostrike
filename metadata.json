@@ -1,0 +1,6 @@
+{
+  "name": "HoloStrike AR",
+  "description": "Tactical living-room AR shooter with friend-whitelisted lobbies, visual player recognition, furniture-anchored targets, dynamic loot drops, and self-revive aid-kits.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
